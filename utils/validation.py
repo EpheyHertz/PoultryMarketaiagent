@@ -20,11 +20,14 @@ def validate_email(email: str) -> bool:
         if not re.match(email_pattern, email):
             return False
         
-        # Use email-validator for more thorough validation
+        # Use email-validator for more thorough validation (but be more lenient)
         try:
             email_validator_validate(email)
             return True
         except EmailNotValidError:
+            # Allow common domain patterns even if validator is strict
+            if re.match(r'^[^@]+@[^@]+\.[^@]+$', email):
+                return True
             return False
             
     except Exception as e:

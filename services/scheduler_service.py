@@ -12,6 +12,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from database.connection import get_db_session
 from models import User, ScheduledJob
 from agents.email_agent import EmailAgent
+from services.marketing_service import MarketingService
 from agents.storage_agent import StorageAgent
 from agents.rag_agent import RAGAgent
 from agents.search_agent import SearchAgent
@@ -25,6 +26,7 @@ class SchedulerService:
     def __init__(self):
         self.scheduler = AsyncIOScheduler()
         self.email_agent = EmailAgent()
+        self.marketing_service = MarketingService()
         self.storage_agent = StorageAgent()
         self.rag_agent = RAGAgent()
         self.search_agent = SearchAgent()
@@ -227,7 +229,7 @@ class SchedulerService:
                 logger.info("No users found for daily emails")
                 return
             
-            # Process emails
+            # Process emails using marketing service
             results = await self._process_user_emails(users, "daily")
             
             # Update last run status
@@ -251,7 +253,7 @@ class SchedulerService:
                 logger.info("No users found for weekly emails")
                 return
             
-            # Process emails
+            # Process emails using marketing service
             results = await self._process_user_emails(users, "weekly")
             
             # Update last run status
@@ -318,10 +320,18 @@ class SchedulerService:
             web_result = await self.search_agent.search_web(web_query, preferences)
             web_content = web_result.get("content", "")
             
-            # Generate personalized email content
-            content_result = await self.email_agent.generate_marketing_content(
-                preferences, rag_content, web_content
-            )
+            # Generate marketing email content using marketing service
+            if frequency == "daily":
+                content_result = await self.marketing_service.generate_daily_marketing_email(topics)
+            else:
+                content_result = await self.marketing_service.generate_weekly_marketing_email(topics)
+            
+            # Convert to expected format
+            content_result = {
+                "status": "success",
+                "subject": content_result["subject"],
+                "content": content_result["content"]
+            }
             
             if content_result.get("status") != "success":
                 logger.error(f"Content generation failed for {email}")

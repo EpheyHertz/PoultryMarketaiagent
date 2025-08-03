@@ -38,6 +38,8 @@ The system implements a sophisticated multi-agent architecture using LangGraph f
 - **Document Processing**: Supports PDF, DOCX, and text file processing with vector embeddings
 - **Email History**: Tracks all sent emails for analytics and compliance
 - **Scheduled Jobs**: Manages daily and weekly email delivery schedules
+- **Chat Management**: Thread-based conversation storage with message history
+- **Memory Management**: In-memory conversation context with database persistence
 
 ### Content Generation Pipeline
 The system employs a multi-source content generation approach:
@@ -52,12 +54,35 @@ The system employs a multi-source content generation approach:
 - **Input Validation**: Comprehensive validation for emails, verification codes, and user inputs
 - **Environment-based Configuration**: Secure API key management through environment variables
 
+## Chat API and Thread Management
+
+### Conversation System
+- **Thread-based Memory**: Each conversation has a unique thread ID for continuity
+- **User Context Tracking**: Maintains conversation history and user preferences across sessions
+- **Multi-Agent Coordination**: Supervisor agent routes requests to specialized agents
+- **Real-time Responses**: WebSocket-ready architecture for instant messaging
+
+### Marketing Email System
+- **Daily Email Generation**: AI-powered content promoting poultry farming and business resources
+- **Weekly Newsletter**: Comprehensive guides with business promotion and community links
+- **Business Promotion**: Integrated marketing for:
+  - Website: https://poultrymarketke.vercel.app
+  - WhatsApp Group: https://chat.whatsapp.com/IbiitCQgb1KB4Aowo23nBQ?mode=ac_t
+  - Facebook Group: https://www.facebook.com/groups/4228746564014783/?ref=share&mibextid=NSMWBT
+  - WhatsApp Channel: https://whatsapp.com/channel/0029Vb6ZKYi4dTnHKXcni644
+
+### API Endpoints
+- **POST /api/chat/message**: Send message to AI agent with optional thread ID and email
+- **GET /api/chat/threads**: Retrieve user's conversation threads
+- **GET /api/chat/thread/{thread_id}/messages**: Get message history for specific thread
+- **DELETE /api/chat/thread/{thread_id}**: Delete conversation thread and messages
+
 ## External Dependencies
 
 ### AI and ML Services
 - **Google Gemini API**: Primary AI service for content generation and natural language processing
 - **Hugging Face API**: Backup embedding service using sentence-transformers/all-MiniLM-L6-v2 model
-- **Tavily Search API**: Web search capabilities for current information retrieval
+- **Tavily Search API**: Web search capabilities for current information retrieval (optional)
 
 ### Database and Storage
 - **PostgreSQL**: Primary database for user data, preferences, and system state

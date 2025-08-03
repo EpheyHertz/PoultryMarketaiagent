@@ -54,6 +54,44 @@ class SupervisorAgent:
         # Build the graph
         self.graph = self._build_graph()
     
+    async def process_message(self, message: str, context: dict = None) -> dict:
+        """Process a user message with context and return response"""
+        try:
+            # Initialize state with message and context
+            initial_state = SupervisorState(
+                messages=[HumanMessage(content=message)],
+                user_email=context.get("user_email", "") if context else "",
+                user_preferences=context.get("preferences", {}) if context else {},
+                current_step="start",
+                context=context or {}
+            )
+            
+            # Run the graph
+            result = await self.graph.ainvoke(initial_state)
+            
+            # Extract response from the last AI message
+            response_message = "I'm here to help with your poultry farming needs!"
+            if result.get("messages"):
+                last_message = result["messages"][-1]
+                if hasattr(last_message, 'content'):
+                    response_message = last_message.content
+            
+            return {
+                "response": response_message,
+                "agent_type": result.get("current_step", "supervisor"),
+                "user_context": result.get("context", {}),
+                "next_step": result.get("current_step")
+            }
+            
+        except Exception as e:
+            logger.error(f"Error processing message: {e}")
+            return {
+                "response": "I apologize, but I encountered an error processing your request. Please try again or contact support if the issue persists.",
+                "agent_type": "supervisor",
+                "user_context": {},
+                "next_step": None
+            }
+    
     def _build_graph(self) -> StateGraph:
         """Build the LangGraph workflow"""
         workflow = StateGraph(SupervisorState)

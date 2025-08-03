@@ -7,7 +7,11 @@ from typing import Dict, Any, List, Optional
 import os
 import httpx
 
-from langchain_community.utilities import TavilySearchAPIWrapper
+# from langchain_community.utilities import TavilySearchAPIWrapper  # Deprecated
+try:
+    from langchain_tavily import TavilySearchResults
+except ImportError:
+    from langchain_community.tools import TavilySearchResults
 from services.gemini_service import GeminiService
 
 logger = logging.getLogger(__name__)

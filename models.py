@@ -40,6 +40,7 @@ class User(Base):
     verification_codes = relationship("VerificationCode", back_populates="user", cascade="all, delete-orphan")
     email_history = relationship("EmailHistory", back_populates="user", cascade="all, delete-orphan")
     topics = relationship("Topic", secondary=user_topics, back_populates="users")
+    chat_threads = relationship("ChatThread", back_populates="user", cascade="all, delete-orphan")
 
 class Topic(Base):
     __tablename__ = "topics"
@@ -113,6 +114,33 @@ class ScheduledJob(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     job_metadata = Column(JSON)  # Job-specific metadata
+
+class ChatThread(Base):
+    __tablename__ = "chat_threads"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    thread_id = Column(String(255), unique=True, nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    title = Column(String(255), default="Chat Thread")
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    user = relationship("User", back_populates="chat_threads")
+    messages = relationship("ChatMessage", back_populates="thread", cascade="all, delete-orphan")
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    thread_id = Column(String(255), ForeignKey("chat_threads.thread_id"), nullable=False)
+    message = Column(Text, nullable=False)
+    sender = Column(String(20), nullable=False)  # 'user' or 'assistant'
+    agent_type = Column(String(50), nullable=True)  # which agent handled the message
+    timestamp = Column(DateTime, default=datetime.utcnow)
+    
+    # Relationships
+    thread = relationship("ChatThread", back_populates="messages")
 
 class SystemSettings(Base):
     __tablename__ = "system_settings"

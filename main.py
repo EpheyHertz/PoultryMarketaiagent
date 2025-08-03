@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from uvicorn import run
 
 from api.scheduler_api import router as scheduler_router
+from api.chat_api import router as chat_router
 from config.settings import Settings
 from database.connection import init_database, close_database
 from database.migrations import run_migrations
@@ -55,6 +56,7 @@ app = FastAPI(
 
 # Include API routers
 app.include_router(scheduler_router, prefix="/api/v1")
+app.include_router(chat_router)
 
 @app.get("/")
 async def root():
