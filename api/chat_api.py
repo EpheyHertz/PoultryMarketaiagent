@@ -77,7 +77,10 @@ async def get_or_create_user(email: str, session: AsyncSession) -> User:
         return user
     except Exception as e:
         logger.error(f"Error managing user {email}: {e}")
-        await session.rollback()
+        try:
+            await session.rollback()
+        except:
+            pass
         raise
 
 async def get_or_create_thread(user_id: int, thread_id: Optional[str], session: AsyncSession) -> ChatThread:
@@ -112,7 +115,10 @@ async def get_or_create_thread(user_id: int, thread_id: Optional[str], session: 
         return thread
     except Exception as e:
         logger.error(f"Error managing thread: {e}")
-        await session.rollback()
+        try:
+            await session.rollback()
+        except:
+            pass
         raise
 
 async def save_message(thread_id: str, user_message: str, ai_response: str, agent_type: str, session: AsyncSession):
@@ -140,91 +146,112 @@ async def save_message(thread_id: str, user_message: str, ai_response: str, agen
         await session.commit()
     except Exception as e:
         logger.error(f"Error saving messages: {e}")
-        await session.rollback()
+        try:
+            await session.rollback()
+        except:
+            pass
 
 @router.post("/message", response_model=ChatResponse)
-async def send_message(
-    request: ChatRequest,
-    session: AsyncSession = Depends(get_db_session)
-):
+async def send_message(request: ChatRequest):
     """Send a message to the AI agent and get a response"""
     try:
-        # Validate email if provided
-        if request.email and not validate_email(request.email):
-            raise HTTPException(status_code=400, detail="Invalid email format")
+        # Handle database session separately to avoid context manager issues
+        async with get_db_session() as session:
+            # Handle optional email - only validate if provided
+            user = None
+            if request.email:
+                if not validate_email(request.email):
+                    raise HTTPException(status_code=400, detail="Invalid email format")
+                try:
+                    user = await get_or_create_user(request.email, session)
+                except Exception as e:
+                    logger.error(f"Error creating user: {e}")
+                    # Continue without user - treat as anonymous
+                    user = None
         
-        # Get or create user if email provided
-        user = None
-        if request.email:
-            user = await get_or_create_user(request.email, session)
+            # Get or create thread
+            thread = None
+            if user:
+                try:
+                    thread = await get_or_create_thread(user.id, request.thread_id, session)
+                except Exception as e:
+                    logger.error(f"Error creating thread for user: {e}")
+                    # Fallback to anonymous thread
+                    thread_id = request.thread_id or str(uuid.uuid4())
+                    thread = type('Thread', (), {'thread_id': thread_id})()
+            else:
+                # For anonymous users, use provided thread_id or create a new one
+                thread_id = request.thread_id or str(uuid.uuid4())
+                thread = type('Thread', (), {'thread_id': thread_id})()
         
-        # Get or create thread
-        thread = None
-        if user:
-            thread = await get_or_create_thread(user.id, request.thread_id, session)
-        else:
-            # For anonymous users, use provided thread_id or create a new one
-            thread_id = request.thread_id or str(uuid.uuid4())
-            thread = type('Thread', (), {'thread_id': thread_id})()
-        
-        # Get thread memory
-        memory = get_or_create_thread_memory(thread.thread_id)
-        
-        # Ensure memory has correct structure
-        if not isinstance(memory, dict):
-            memory = {
-                "messages": [],
+            # Get thread memory
+            memory = get_or_create_thread_memory(thread.thread_id)
+            
+            # Ensure memory has correct structure
+            if not isinstance(memory, dict):
+                memory = {
+                    "messages": [],
+                    "user_context": {},
+                    "preferences": {}
+                }
+            
+            # Ensure messages is a list
+            if "messages" not in memory or not isinstance(memory["messages"], list):
+                memory["messages"] = []
+            
+            # Add user message to memory
+            memory["messages"].append({
+                "role": "user",
+                "content": request.message,
+                "timestamp": datetime.utcnow().isoformat()
+            })
+            
+            # Generate AI response with subscription prompts for anonymous users
+            base_response = _get_poultry_farming_response(request.message)
+            
+            # Add subscription prompt for anonymous users
+            if not user and not _contains_subscription_decline(request.message):
+                base_response += _get_subscription_prompt()
+            
+            response_data = {
+                "response": base_response,
+                "agent_type": "poultry_expert",
                 "user_context": {},
-                "preferences": {}
+                "next_step": None
             }
-        
-        # Ensure messages is a list
-        if "messages" not in memory or not isinstance(memory["messages"], list):
-            memory["messages"] = []
-        
-        # Add user message to memory
-        memory["messages"].append({
-            "role": "user",
-            "content": request.message,
-            "timestamp": datetime.utcnow().isoformat()
-        })
-        
-        # Generate AI response using fallback for now
-        response_data = {
-            "response": _get_poultry_farming_response(request.message),
-            "agent_type": "poultry_expert",
-            "user_context": {},
-            "next_step": None
-        }
-        
-        # Add AI response to memory
-        memory["messages"].append({
-            "role": "assistant",
-            "content": response_data["response"],
-            "agent_type": response_data.get("agent_type", "supervisor"),
-            "timestamp": datetime.utcnow().isoformat()
-        })
-        
-        # Update memory context if provided
-        if "user_context" in response_data:
-            memory["user_context"].update(response_data["user_context"])
-        
-        # Save to database if user is registered
-        if user and hasattr(thread, 'thread_id'):
-            await save_message(
-                thread.thread_id,
-                request.message,
-                response_data["response"],
-                response_data.get("agent_type", "supervisor"),
-                session
+            
+            # Add AI response to memory
+            memory["messages"].append({
+                "role": "assistant",
+                "content": response_data["response"],
+                "agent_type": response_data.get("agent_type", "supervisor"),
+                "timestamp": datetime.utcnow().isoformat()
+            })
+            
+            # Update memory context if provided
+            if "user_context" in response_data:
+                memory["user_context"].update(response_data["user_context"])
+            
+            # Save to database if user is registered
+            if user and hasattr(thread, 'thread_id'):
+                try:
+                    await save_message(
+                        thread.thread_id,
+                        request.message,
+                        response_data["response"],
+                        response_data.get("agent_type", "supervisor"),
+                        session
+                    )
+                except Exception as e:
+                    logger.error(f"Error saving message to database: {e}")
+                    # Continue without saving - in-memory conversation still works
+            
+            return ChatResponse(
+                response=response_data["response"],
+                thread_id=thread.thread_id,
+                timestamp=datetime.utcnow(),
+                agent_type=response_data.get("agent_type", "supervisor")
             )
-        
-        return ChatResponse(
-            response=response_data["response"],
-            thread_id=thread.thread_id,
-            timestamp=datetime.utcnow(),
-            agent_type=response_data.get("agent_type", "supervisor")
-        )
         
     except Exception as e:
         logger.error(f"Error processing chat message: {e}")
@@ -522,3 +549,21 @@ I can assist you with:
 • Record keeping and management
 
 Please ask me about any specific topic you'd like to learn about, or let me know what challenges you're facing with your poultry operation.{business_links}"""
+
+def _contains_subscription_decline(message: str) -> bool:
+    """Check if message contains subscription decline keywords"""
+    decline_words = ["no thanks", "not interested", "don't want", "no email", "decline", "skip"]
+    return any(word in message.lower() for word in decline_words)
+
+def _get_subscription_prompt() -> str:
+    """Get subscription prompt for anonymous users"""
+    return """
+
+📧 **Want personalized poultry farming tips delivered to your inbox?**
+
+Join thousands of successful Kenyan farmers who receive our expert guidance:
+• Daily farming tips and market insights
+• Weekly comprehensive guides and business strategies  
+• Exclusive community access and networking opportunities
+
+Simply provide your email address in your next message to subscribe to our free newsletter and unlock premium farming resources!"""
